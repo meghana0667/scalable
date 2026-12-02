@@ -1,0 +1,68 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: provisioning-service
+  namespace: onboarding
+spec:
+  replicas: 2   # 2 replicas — used for self-healing demo
+  selector:
+    matchLabels:
+      app: provisioning-service
+  template:
+    metadata:
+      labels:
+        app: provisioning-service
+    spec:
+      containers:
+        - name: provisioning-service
+          image: meghana/provisioning-service:1.0.0
+          ports:
+            - containerPort: 3003
+          env:
+            - name: PORT
+              value: "3003"
+            - name: DB_HOST
+              valueFrom:
+                configMapKeyRef: { name: onboarding-config, key: DB_HOST }
+            - name: DB_NAME
+              value: provision_db
+            - name: DB_USER
+              valueFrom:
+                secretKeyRef: { name: onboarding-secrets, key: POSTGRES_USER }
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef: { name: onboarding-secrets, key: POSTGRES_PASSWORD }
+            - name: RABBITMQ_URL
+              value: "amqp://$(RABBITMQ_USER):$(RABBITMQ_PASSWORD)@rabbitmq:5672"
+            - name: RABBITMQ_USER
+              valueFrom:
+                secretKeyRef: { name: onboarding-secrets, key: RABBITMQ_USER }
+            - name: RABBITMQ_PASSWORD
+              valueFrom:
+                secretKeyRef: { name: onboarding-secrets, key: RABBITMQ_PASSWORD }
+            - name: MOCK_LDAP_URL
+              valueFrom:
+                configMapKeyRef: { name: onboarding-config, key: MOCK_LDAP_URL }
+          livenessProbe:
+            httpGet: { path: /health, port: 3003 }
+            initialDelaySeconds: 20
+            periodSeconds: 10
+          readinessProbe:
+            httpGet: { path: /health, port: 3003 }
+            initialDelaySeconds: 10
+            periodSeconds: 5
+          resources:
+            requests: { cpu: "50m",  memory: "64Mi" }
+            limits:   { cpu: "200m", memory: "256Mi" }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: provisioning-service
+  namespace: onboarding
+spec:
+  selector:
+    app: provisioning-service
+  ports:
+    - port: 3003
+      targetPort: 3003

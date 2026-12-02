@@ -1,0 +1,198 @@
+version: '3.9'
+
+networks:
+  onboarding-net:
+    driver: bridge
+
+volumes:
+  postgres-data:
+  mongo-data:
+  rabbitmq-data:
+
+services:
+  # ─── Infrastructure ───────────────────────────────────────────────────────
+
+  postgres:
+    image: postgres:16-alpine
+    container_name: postgres
+    environment:
+      POSTGRES_USER:     ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./docker/postgres-init.sh:/docker-entrypoint-initdb.d/init.sh
+    networks: [onboarding-net]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  mongo:
+    image: mongo:7.0
+    container_name: mongo
+    volumes:
+      - mongo-data:/data/db
+    networks: [onboarding-net]
+    healthcheck:
+      test: ["CMD", "mongosh", "--eval", "db.adminCommand('ping')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  rabbitmq:
+    image: rabbitmq:3.13-management-alpine
+    container_name: rabbitmq
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD}
+    ports:
+      - "15672:15672"   # Management UI — open http://localhost:15672
+    volumes:
+      - rabbitmq-data:/var/lib/rabbitmq
+    networks: [onboarding-net]
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "ping"]
+      interval: 15s
+      timeout: 10s
+      retries: 5
+
+  # ─── Mock LDAP (must start before provisioning-service) ───────────────────
+
+  mock-ldap-service:
+    build:
+      context: ./mock-ldap-service
+    image: ${DOCKER_HUB_USERNAME}/mock-ldap-service:1.0.0
+    container_name: mock-ldap-service
+    environment:
+      PORT: 3005
+      MOCK_LDAP_INITIAL_STATE: healthy
+    ports:
+      - "3005:3005"
+    networks: [onboarding-net]
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:3005/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+
+  # ─── Microservices (start after their data stores are healthy) ─────────────
+
+  profile-service:
+    build:
+      context: ./profile-service
+    image: ${DOCKER_HUB_USERNAME}/profile-service:1.0.0
+    container_name: profile-service
+    env_file: .env
+    environment:
+      PORT:                     3001
+      DB_HOST:                  postgres
+      DB_NAME:                  profile_db
+      DB_USER:                  ${POSTGRES_USER}
+      DB_PASSWORD:              ${POSTGRES_PASSWORD}
+      RABBITMQ_URL:             amqp://${RABBITMQ_USER}:${RABBITMQ_PASSWORD}@rabbitmq:5672
+      CHECKLIST_SERVICE_URL:    http://checklist-service:3002
+      PROVISIONING_SERVICE_URL: http://provisioning-service:3003
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    networks: [onboarding-net]
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:3001/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+  checklist-service:
+    build:
+      context: ./checklist-service
+    image: ${DOCKER_HUB_USERNAME}/checklist-service:1.0.0
+    container_name: checklist-service
+    env_file: .env
+    environment:
+      PORT:         3002
+      MONGO_URI:    mongodb://mongo:27017/checklist_db
+      RABBITMQ_URL: amqp://${RABBITMQ_USER}:${RABBITMQ_PASSWORD}@rabbitmq:5672
+    depends_on:
+      mongo:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    networks: [onboarding-net]
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:3002/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+  provisioning-service:
+    build:
+      context: ./provisioning-service
+    image: ${DOCKER_HUB_USERNAME}/provisioning-service:1.0.0
+    container_name: provisioning-service
+    env_file: .env
+    environment:
+      PORT:          3003
+      DB_HOST:       postgres
+      DB_NAME:       provision_db
+      DB_USER:       ${POSTGRES_USER}
+      DB_PASSWORD:   ${POSTGRES_PASSWORD}
+      RABBITMQ_URL:  amqp://${RABBITMQ_USER}:${RABBITMQ_PASSWORD}@rabbitmq:5672
+      MOCK_LDAP_URL: http://mock-ldap-service:3005
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      mock-ldap-service:
+        condition: service_healthy
+    networks: [onboarding-net]
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:3003/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+  notification-service:
+    build:
+      context: ./notification-service
+    image: ${DOCKER_HUB_USERNAME}/notification-service:1.0.0
+    container_name: notification-service
+    env_file: .env
+    environment:
+      PORT:         3004
+      MONGO_URI:    mongodb://mongo:27017/notification_db
+      RABBITMQ_URL: amqp://${RABBITMQ_USER}:${RABBITMQ_PASSWORD}@rabbitmq:5672
+    depends_on:
+      mongo:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    networks: [onboarding-net]
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:3004/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+  # ─── API Gateway ──────────────────────────────────────────────────────────
+
+  api-gateway:
+    build:
+      context: ./api-gateway
+    image: ${DOCKER_HUB_USERNAME}/api-gateway:1.0.0
+    container_name: api-gateway
+    ports:
+      - "80:80"
+    depends_on:
+      profile-service:
+        condition: service_healthy
+      checklist-service:
+        condition: service_healthy
+      provisioning-service:
+        condition: service_healthy
+      notification-service:
+        condition: service_healthy
+    networks: [onboarding-net]

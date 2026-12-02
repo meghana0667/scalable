@@ -1,0 +1,49 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mock-ldap-service
+  namespace: onboarding
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: mock-ldap-service
+  template:
+    metadata:
+      labels:
+        app: mock-ldap-service
+    spec:
+      containers:
+        - name: mock-ldap-service
+          image: meghana/mock-ldap-service:1.0.0
+          ports:
+            - containerPort: 3005
+          env:
+            - name: PORT
+              value: "3005"
+            - name: MOCK_LDAP_INITIAL_STATE
+              valueFrom:
+                configMapKeyRef: { name: onboarding-config, key: MOCK_LDAP_INITIAL_STATE }
+          livenessProbe:
+            httpGet: { path: /health, port: 3005 }
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          readinessProbe:
+            httpGet: { path: /health, port: 3005 }
+            initialDelaySeconds: 5
+            periodSeconds: 5
+          resources:
+            requests: { cpu: "25m",  memory: "32Mi" }
+            limits:   { cpu: "100m", memory: "128Mi" }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mock-ldap-service
+  namespace: onboarding
+spec:
+  selector:
+    app: mock-ldap-service
+  ports:
+    - port: 3005
+      targetPort: 3005

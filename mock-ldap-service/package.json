@@ -1,0 +1,13 @@
+{
+  "name": "mock-ldap-service",
+  "version": "1.0.0",
+  "description": "Mock LDAP/AD service for circuit breaker demonstration",
+  "main": "src/index.js",
+  "scripts": {
+    "start": "node src/index.js"
+  },
+  "dependencies": {
+    "express": "^4.18.2",
+    "dotenv": "^16.3.1"
+  }
+}

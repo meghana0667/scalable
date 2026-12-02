@@ -1,0 +1,16 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: onboarding-config
+  namespace: onboarding
+data:
+  PROFILE_SERVICE_URL:      "http://profile-service:3001"
+  CHECKLIST_SERVICE_URL:    "http://checklist-service:3002"
+  PROVISIONING_SERVICE_URL: "http://provisioning-service:3003"
+  NOTIFICATION_SERVICE_URL: "http://notification-service:3004"
+  MOCK_LDAP_URL:            "http://mock-ldap-service:3005"
+  RABBITMQ_HOST:            "rabbitmq"
+  RABBITMQ_PORT:            "5672"
+  DB_HOST:                  "postgres"
+  MONGO_HOST:               "mongo"
+  MOCK_LDAP_INITIAL_STATE:  "healthy"
