@@ -13,9 +13,16 @@ spec:
       labels:
         app: checklist-service
     spec:
+      initContainers:
+        - name: wait-for-mongo
+          image: busybox:1.35
+          command: ['sh', '-c', 'until nc -z mongo 27017; do echo waiting for mongo; sleep 2; done']
+        - name: wait-for-rabbitmq
+          image: busybox:1.35
+          command: ['sh', '-c', 'until nc -z rabbitmq 5672; do echo waiting for rabbitmq; sleep 2; done']
       containers:
         - name: checklist-service
-          image: meghana/checklist-service:1.0.0
+          image: meghana0667/checklist-service:1.0.0
           ports:
             - containerPort: 3002
           env:
@@ -23,14 +30,14 @@ spec:
               value: "3002"
             - name: MONGO_URI
               value: "mongodb://mongo:27017/checklist_db"
-            - name: RABBITMQ_URL
-              value: "amqp://$(RABBITMQ_USER):$(RABBITMQ_PASSWORD)@rabbitmq:5672"
             - name: RABBITMQ_USER
               valueFrom:
                 secretKeyRef: { name: onboarding-secrets, key: RABBITMQ_USER }
             - name: RABBITMQ_PASSWORD
               valueFrom:
                 secretKeyRef: { name: onboarding-secrets, key: RABBITMQ_PASSWORD }
+            - name: RABBITMQ_URL
+              value: "amqp://$(RABBITMQ_USER):$(RABBITMQ_PASSWORD)@rabbitmq:5672"
           livenessProbe:
             httpGet: { path: /health, port: 3002 }
             initialDelaySeconds: 20
